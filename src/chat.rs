@@ -121,14 +121,24 @@ impl From<StorageError> for AiChatError {
 
 impl From<ProviderError> for AiChatError {
     fn from(error: ProviderError) -> Self {
-        let code = match error {
-            ProviderError::Timeout => "AI_PROVIDER_TIMEOUT",
-            ProviderError::Cancelled => "AI_CANCELLED",
-            ProviderError::Http { .. } => "AI_PROVIDER_HTTP",
-            ProviderError::Network(_) => "AI_PROVIDER_NETWORK",
-            ProviderError::Parse(_) => "AI_PROVIDER_RESPONSE_INVALID",
+        let code = provider_error_code(&error);
+        let message = match error {
+            ProviderError::Timeout => "Provider request timed out",
+            ProviderError::Cancelled => "Provider request was cancelled",
+            ProviderError::Http { .. } | ProviderError::Network(_) => "Provider request failed",
+            ProviderError::Parse(_) => "Provider response was invalid",
         };
-        Self::new(code, error.to_string())
+        Self::new(code, message)
+    }
+}
+
+fn provider_error_code(error: &ProviderError) -> &'static str {
+    match error {
+        ProviderError::Timeout => "AI_PROVIDER_TIMEOUT",
+        ProviderError::Cancelled => "AI_CANCELLED",
+        ProviderError::Http { .. } => "AI_PROVIDER_HTTP",
+        ProviderError::Network(_) => "AI_PROVIDER_NETWORK",
+        ProviderError::Parse(_) => "AI_PROVIDER_RESPONSE_INVALID",
     }
 }
 
@@ -531,7 +541,7 @@ fn finish(
             None,
         ),
         Err(ProviderError::Cancelled) => ("cancelled", 0, 0, None),
-        Err(error) => ("error", 0, 0, Some(error.to_string())),
+        Err(error) => ("error", 0, 0, Some(provider_error_code(&error).to_string())),
     };
     inner.store.update_message_status(
         message_id,

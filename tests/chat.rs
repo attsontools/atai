@@ -20,6 +20,7 @@ struct FakeProvider {
     active: AtomicUsize,
     maximum_active: AtomicUsize,
     block: bool,
+    failure: Option<ProviderError>,
 }
 
 impl FakeProvider {
@@ -30,6 +31,7 @@ impl FakeProvider {
             active: AtomicUsize::new(0),
             maximum_active: AtomicUsize::new(0),
             block: false,
+            failure: None,
         })
     }
 
@@ -40,6 +42,18 @@ impl FakeProvider {
             active: AtomicUsize::new(0),
             maximum_active: AtomicUsize::new(0),
             block: true,
+            failure: None,
+        })
+    }
+
+    fn failing(error: ProviderError) -> Arc<Self> {
+        Arc::new(Self {
+            requests: Mutex::new(vec![]),
+            release: Arc::new(Semaphore::new(0)),
+            active: AtomicUsize::new(0),
+            maximum_active: AtomicUsize::new(0),
+            block: false,
+            failure: Some(error),
         })
     }
 
@@ -78,6 +92,9 @@ impl ChatProvider for FakeProvider {
                 }
             }
             self.active.fetch_sub(1, Ordering::SeqCst);
+            if let Some(error) = &self.failure {
+                return Err(error.clone());
+            }
             Ok(ChatFinal {
                 prompt_tokens: Some(2),
                 completion_tokens: Some(3),
@@ -216,6 +233,31 @@ async fn generation_continues_without_a_page_and_persists_before_events() {
         events[1],
         AiMessageEvent::Finished { sequence: 2, .. }
     ));
+}
+
+#[tokio::test]
+async fn provider_controlled_errors_are_sanitized_before_storage_and_finished_events() {
+    let leaked = format!(
+        "sk-secret /Users/private/database.sqlite3 {}",
+        "错误".repeat(2048)
+    );
+    let provider = FakeProvider::failing(ProviderError::http(500, leaked));
+    let (store, engine, sink) = setup(provider, 1);
+
+    let message_id = engine.send("session-0", text("hello")).await.unwrap();
+    engine.wait(&message_id).await;
+
+    let message = store.get_message(&message_id).unwrap().unwrap();
+    assert_eq!(message.status, "error");
+    assert_eq!(message.error_message.as_deref(), Some("AI_PROVIDER_HTTP"));
+    let events = sink.events.lock().unwrap();
+    let AiMessageEvent::Finished { error, .. } = events.last().unwrap() else {
+        panic!("expected terminal event");
+    };
+    assert_eq!(error.as_deref(), Some("AI_PROVIDER_HTTP"));
+    assert!(error.as_deref().unwrap().len() <= 2048);
+    assert!(!format!("{message:?}{events:?}").contains("sk-secret"));
+    assert!(!format!("{message:?}{events:?}").contains("/Users/private"));
 }
 
 #[tokio::test]
