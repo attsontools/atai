@@ -1,0 +1,10 @@
+node_modules/
+dist/
+dist-plugin/
+artifacts/
+target/
+src-tauri/target/
+src-tauri/gen/
+src-tauri/binaries/*
+!src-tauri/binaries/.gitkeep
+.DS_Store
