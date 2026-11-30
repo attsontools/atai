@@ -96,15 +96,20 @@ describe('AI release contract', () => {
     expect(workflow).toContain('libwebkit2gtk-4.1-dev');
     expect(workflow).toContain('cargo fmt --check --all');
     expect(workflow).toContain('cargo test --manifest-path src-tauri/Cargo.toml');
-    expect(workflow).toContain('ATNETWORK_RELEASE_TARGET: ${{ matrix.target }}');
+    expect(workflow).toContain('ATAI_RELEASE_TARGET: ${{ matrix.target }}');
     expect(workflow).toContain('pnpm stage:service --release');
     expect(workflow).toContain('pnpm tauri:build -- --target ${{ matrix.target }}');
     expect(workflow).toContain('pnpm package:plugin');
-    expect(workflow).toContain('ATNETWORK_PUBLISHER_KEY_ID');
-    expect(workflow).toContain('ATNETWORK_PUBLISHER_PRIVATE_KEY');
-    expect(workflow).toContain('ATNETWORK_PUBLISHER_PUBLIC_KEY');
+    expect(workflow).toContain('ATAI_PUBLISHER_KEY_ID');
+    expect(workflow).toContain('ATAI_PUBLISHER_PRIVATE_KEY');
+    expect(workflow).toContain('ATAI_PUBLISHER_PUBLIC_KEY');
+    expect(workflow).toContain('artifacts/AT.AI_${VERSION}_${OS}_${ARCH}.atpkg');
+    expect(workflow).toContain('name: ai-${{ matrix.label }}');
     expect(workflow).not.toContain('--test-signing');
     expect(workflow).not.toContain('ATTEMPLATE_');
+    expect(workflow).not.toContain('ATNETWORK_');
+    expect(workflow).not.toContain('AT.Network_');
+    expect(workflow).not.toContain('network-${{ matrix.label }}');
     expect(workflow).not.toContain('python/');
 
     for (const versionFile of [
