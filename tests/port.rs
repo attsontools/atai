@@ -8,7 +8,7 @@ use std::time::Duration;
 use atnetwork::diagnostics::port::{
     check_ports, check_ports_with_connector, Connector, PortStatus,
 };
-use atnetwork::protocol::PortCheckParams;
+use atnetwork::network_protocol::PortCheckParams;
 use tokio::net::TcpListener;
 
 #[tokio::test]

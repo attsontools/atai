@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::protocol::{DnsParams, ServiceError, NETWORK_DNS_FAILED};
+use crate::network_protocol::{DnsParams, ServiceError, NETWORK_DNS_FAILED};
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]

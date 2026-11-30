@@ -2,7 +2,7 @@ use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use atnetwork::diagnostics::dns::resolve_with;
-use atnetwork::protocol::DnsParams;
+use atnetwork::network_protocol::DnsParams;
 
 #[tokio::test]
 async fn dedupes_sorts_and_caps_each_address_family() {

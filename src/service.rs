@@ -5,7 +5,9 @@ use serde_json::Value;
 
 use crate::diagnostics::ping::{PingRunner, SystemPingRunner};
 use crate::diagnostics::{dns, ping, port};
-use crate::protocol::{parse_request, NetworkRequest, ServiceError, NETWORK_INVALID_PARAMS};
+use crate::network_protocol::{
+    parse_request, NetworkRequest, ServiceError, NETWORK_INVALID_PARAMS,
+};
 
 pub struct NetworkService {
     ping_runner: Arc<dyn PingRunner>,
@@ -60,4 +62,4 @@ fn current_platform() -> ping::PingPlatform {
     return ping::PingPlatform::Linux;
 }
 
-pub use crate::protocol::ServiceError as NetworkServiceError;
+pub use crate::network_protocol::ServiceError as NetworkServiceError;

@@ -1,7 +1,7 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-use crate::protocol::ServiceError;
+use crate::network_protocol::ServiceError;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServiceRunOptions {

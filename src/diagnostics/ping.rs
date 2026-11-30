@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::Command;
 
-use crate::protocol::{
+use crate::network_protocol::{
     PingParams, ServiceError, NETWORK_PING_START_FAILED, NETWORK_PING_TIMEOUT,
     NETWORK_REQUEST_CANCELLED,
 };

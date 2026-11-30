@@ -1,4 +1,4 @@
-use atnetwork::{parse_service_args, protocol::ServiceError, ServiceServer};
+use atnetwork::{network_protocol::ServiceError, parse_service_args, ServiceServer};
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() {

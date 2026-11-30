@@ -7,7 +7,7 @@ use atnetwork::diagnostics::ping::{
     parse_ping_output, ping_arguments, run_ping_with_runner, PingInvocation, PingPlatform,
     PingProcessOutput, PingRunError, PingRunner, SystemPingRunner, OUTPUT_LIMIT,
 };
-use atnetwork::protocol::PingParams;
+use atnetwork::network_protocol::PingParams;
 
 struct FakeRunner {
     invocations: Mutex<Vec<PingInvocation>>,

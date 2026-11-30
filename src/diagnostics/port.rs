@@ -9,7 +9,7 @@ use tokio::net::TcpStream;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
-use crate::protocol::{PortCheckParams, ServiceError, NETWORK_REQUEST_CANCELLED};
+use crate::network_protocol::{PortCheckParams, ServiceError, NETWORK_REQUEST_CANCELLED};
 
 const MAX_CONCURRENCY: usize = 32;
 

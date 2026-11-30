@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use crate::protocol::ServiceError;
+use crate::network_protocol::ServiceError;
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct DataDirectoryEnvironment {

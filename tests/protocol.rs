@@ -1,7 +1,7 @@
 use atnetwork::diagnostics::dns::DnsResponse;
 use atnetwork::diagnostics::ping::PingResponse;
 use atnetwork::diagnostics::port::PortCheckResponse;
-use atnetwork::protocol::{parse_request, NetworkRequest};
+use atnetwork::network_protocol::{parse_request, NetworkRequest};
 use serde_json::json;
 
 fn invalid(method: &str, params: serde_json::Value) {

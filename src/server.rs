@@ -10,7 +10,7 @@ use tokio::sync::{Mutex, Notify};
 use tokio::task::JoinSet;
 use uuid::Uuid;
 
-use crate::protocol::{
+use crate::network_protocol::{
     negotiate, ErrorEnvelope, ServiceError, ServiceHandshake, ServiceReply, ServiceRequest,
 };
 use crate::{write_endpoint, Endpoint, NetworkService};
