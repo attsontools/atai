@@ -261,6 +261,38 @@ async fn provider_controlled_errors_are_sanitized_before_storage_and_finished_ev
 }
 
 #[tokio::test]
+async fn request_build_errors_keep_their_stable_code() {
+    let provider = FakeProvider::immediate();
+    let (store, engine, sink) = setup(provider.clone(), 1);
+
+    let message_id = engine
+        .send(
+            "session-0",
+            vec![ContentPart::Image {
+                attachment_id: "missing-attachment".into(),
+                name: "missing.png".into(),
+                mime: "image/png".into(),
+            }],
+        )
+        .await
+        .unwrap();
+    engine.wait(&message_id).await;
+
+    let message = store.get_message(&message_id).unwrap().unwrap();
+    assert_eq!(message.status, "error");
+    assert_eq!(
+        message.error_message.as_deref(),
+        Some("AI_ATTACHMENT_NOT_FOUND")
+    );
+    let events = sink.events.lock().unwrap();
+    let AiMessageEvent::Finished { error, .. } = events.last().unwrap() else {
+        panic!("expected terminal event");
+    };
+    assert_eq!(error.as_deref(), Some("AI_ATTACHMENT_NOT_FOUND"));
+    assert!(provider.requests.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn one_session_has_only_one_active_generation_and_cancel_is_idempotent() {
     let provider = FakeProvider::blocking();
     let (_store, engine, _sink) = setup(provider.clone(), 1);

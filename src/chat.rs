@@ -463,15 +463,15 @@ impl AiChatEngine {
                     let provider_result = provider_task.await.unwrap_or_else(|_| {
                         Err(ProviderError::Network("Provider task failed".into()))
                     });
-                    finish(&inner, &session.id, &message_id, sequence, provider_result)
+                    finish(
+                        &inner,
+                        &session.id,
+                        &message_id,
+                        sequence,
+                        provider_result.map_err(AiChatError::from),
+                    )
                 }
-                Err(error) => finish(
-                    &inner,
-                    &session.id,
-                    &message_id,
-                    0,
-                    Err(ProviderError::Parse(error.to_string())),
-                ),
+                Err(error) => finish(&inner, &session.id, &message_id, 0, Err(error)),
             };
             let _ = result;
             if let Ok(mut tasks) = inner.tasks.lock() {
@@ -531,7 +531,7 @@ fn finish(
     session_id: &str,
     message_id: &str,
     sequence: u64,
-    result: Result<crate::providers::ChatFinal, ProviderError>,
+    result: Result<crate::providers::ChatFinal, AiChatError>,
 ) -> Result<(), AiChatError> {
     let (status, prompt_tokens, completion_tokens, error) = match result {
         Ok(final_result) => (
@@ -540,8 +540,8 @@ fn finish(
             final_result.completion_tokens.unwrap_or(0),
             None,
         ),
-        Err(ProviderError::Cancelled) => ("cancelled", 0, 0, None),
-        Err(error) => ("error", 0, 0, Some(provider_error_code(&error).to_string())),
+        Err(error) if error.code == "AI_CANCELLED" => ("cancelled", 0, 0, None),
+        Err(error) => ("error", 0, 0, Some(error.code.to_string())),
     };
     inner.store.update_message_status(
         message_id,
