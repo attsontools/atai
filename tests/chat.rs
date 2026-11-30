@@ -295,7 +295,7 @@ async fn request_build_errors_keep_their_stable_code() {
 #[tokio::test]
 async fn one_session_has_only_one_active_generation_and_cancel_is_idempotent() {
     let provider = FakeProvider::blocking();
-    let (_store, engine, _sink) = setup(provider.clone(), 1);
+    let (store, engine, sink) = setup(provider.clone(), 1);
     let message_id = engine.send("session-0", text("first")).await.unwrap();
     provider.wait_for_active(1).await;
 
@@ -303,6 +303,16 @@ async fn one_session_has_only_one_active_generation_and_cancel_is_idempotent() {
     assert!(engine.cancel(&message_id));
     assert!(!engine.cancel(&message_id));
     engine.wait(&message_id).await;
+
+    let message = store.get_message(&message_id).unwrap().unwrap();
+    assert_eq!(message.status, "cancelled");
+    assert_eq!(message.error_message, None);
+    let events = sink.events.lock().unwrap();
+    let AiMessageEvent::Finished { status, error, .. } = events.last().unwrap() else {
+        panic!("expected terminal event");
+    };
+    assert_eq!(status, "cancelled");
+    assert_eq!(*error, None);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
