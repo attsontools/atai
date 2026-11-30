@@ -565,6 +565,39 @@ impl AiStore {
             .map_err(|_| StorageError::database())
     }
 
+    pub fn is_attachment_referenced(&self, id: &str) -> Result<bool, StorageError> {
+        let connection = self.connection()?;
+        let mut statement = connection
+            .prepare("SELECT content_json FROM ai_messages")
+            .map_err(|_| StorageError::database())?;
+        let content = statement
+            .query_map([], |row| row.get::<_, String>(0))
+            .map_err(|_| StorageError::database())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| StorageError::database())?;
+        for content_json in content {
+            let parts: Vec<crate::models::ContentPart> =
+                serde_json::from_str(&content_json).map_err(|_| StorageError::database())?;
+            if parts.iter().any(|part| {
+                matches!(
+                    part,
+                    crate::models::ContentPart::Image { attachment_id, .. }
+                        if attachment_id == id
+                )
+            }) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    pub fn delete_attachment(&self, id: &str) -> Result<(), StorageError> {
+        self.connection()?
+            .execute("DELETE FROM ai_attachments WHERE id=?1", params![id])
+            .map_err(|_| StorageError::database())?;
+        Ok(())
+    }
+
     pub fn export_config(&self, include_keys: bool) -> Result<ConfigExport, StorageError> {
         let mut providers = self.list_providers()?;
         if !include_keys {

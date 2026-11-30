@@ -1,9 +1,9 @@
 use std::time::Duration;
 
-use atnetwork::providers::anthropic::{parse_anthropic_event, AnthropicEvent, AnthropicProvider};
-use atnetwork::providers::ollama::{parse_ollama_line, OllamaLine};
-use atnetwork::providers::openai::{parse_sse_frame, OpenAiFrame, OpenAiProvider};
-use atnetwork::providers::{assemble_utf8_frames, ChatProvider, ChatRequest, ProviderError};
+use atai::providers::anthropic::{parse_anthropic_event, AnthropicEvent, AnthropicProvider};
+use atai::providers::ollama::{parse_ollama_line, OllamaLine};
+use atai::providers::openai::{parse_sse_frame, OpenAiFrame, OpenAiProvider};
+use atai::providers::{assemble_utf8_frames, ChatProvider, ChatRequest, ProviderError};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::{mpsc, oneshot};

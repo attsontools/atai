@@ -13,7 +13,7 @@ use crate::providers::{
 };
 use crate::storage::{AiStore, StorageError};
 
-#[derive(Debug, Clone, serde::Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
 #[serde(tag = "type")]
 pub enum AiMessageEvent {
     #[serde(rename = "ai.message.delta", rename_all = "camelCase")]

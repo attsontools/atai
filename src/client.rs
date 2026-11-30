@@ -6,11 +6,12 @@ use std::time::Duration;
 use serde_json::Value;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{tcp::OwnedWriteHalf, TcpStream};
-use tokio::sync::{oneshot, Mutex as AsyncMutex};
+use tokio::sync::{broadcast, oneshot, Mutex as AsyncMutex};
 use tokio::task::AbortHandle;
 use tokio::time::timeout;
 use uuid::Uuid;
 
+use crate::chat::AiMessageEvent;
 use crate::{
     read_endpoint, HandshakeRequest, ServiceHandshake, ServiceReply, ServiceRequest, APP_ID,
     DATA_API, HOST_API, SERVICE_API,
@@ -52,6 +53,7 @@ struct ClientState {
 pub struct ServiceClient {
     writer: Arc<AsyncMutex<OwnedWriteHalf>>,
     state: Arc<Mutex<ClientState>>,
+    events: broadcast::Sender<AiMessageEvent>,
     reader_task: AbortHandle,
 }
 
@@ -67,11 +69,11 @@ impl ServiceClient {
             .await
             .map_err(|error| {
                 let code = if error.kind() == std::io::ErrorKind::ConnectionRefused {
-                    "NETWORK_SERVICE_NOT_RUNNING"
+                    "AI_SERVICE_NOT_RUNNING"
                 } else {
-                    "NETWORK_SERVICE_CONNECT_FAILED"
+                    "AI_SERVICE_CONNECT_FAILED"
                 };
-                ServiceClientError::new(code, "Cannot connect to network service")
+                ServiceClientError::new(code, "Cannot connect to AI service")
             })?;
         let (reader, mut writer) = stream.into_split();
         let request_id = Uuid::new_v4().to_string();
@@ -99,20 +101,20 @@ impl ServiceClient {
         .await
         .map_err(|_| {
             ServiceClientError::new(
-                "NETWORK_SERVICE_HANDSHAKE_TIMEOUT",
-                "Network service handshake timed out",
+                "AI_SERVICE_HANDSHAKE_TIMEOUT",
+                "AI service handshake timed out",
             )
         })??;
         if !received {
             return Err(ServiceClientError::new(
-                "NETWORK_SERVICE_HANDSHAKE_FAILED",
-                "Network service closed during handshake",
+                "AI_SERVICE_HANDSHAKE_FAILED",
+                "AI service closed during handshake",
             ));
         }
         match serde_json::from_slice::<ServiceReply>(&line).map_err(|_| {
             ServiceClientError::new(
-                "NETWORK_SERVICE_HANDSHAKE_FAILED",
-                "Cannot decode network service handshake",
+                "AI_SERVICE_HANDSHAKE_FAILED",
+                "Cannot decode AI service handshake",
             )
         })? {
             ServiceReply::Handshake(response)
@@ -130,18 +132,25 @@ impl ServiceClient {
             }
             _ => {
                 return Err(ServiceClientError::new(
-                    "NETWORK_SERVICE_HANDSHAKE_FAILED",
-                    "Unexpected network service handshake response",
+                    "AI_SERVICE_HANDSHAKE_FAILED",
+                    "Unexpected AI service handshake response",
                 ));
             }
         }
         let state = Arc::new(Mutex::new(ClientState::default()));
-        let reader_task = tokio::spawn(read_replies(reader, state.clone())).abort_handle();
+        let (events, _) = broadcast::channel(256);
+        let reader_task =
+            tokio::spawn(read_replies(reader, state.clone(), events.clone())).abort_handle();
         Ok(Self {
             writer: Arc::new(AsyncMutex::new(writer)),
             state,
+            events,
             reader_task,
         })
+    }
+
+    pub fn subscribe(&self) -> broadcast::Receiver<AiMessageEvent> {
+        self.events.subscribe()
     }
 
     pub async fn request(
@@ -181,8 +190,8 @@ impl ServiceClient {
                     .pending
                     .remove(&request_id);
                 Err(ServiceClientError::new(
-                    "NETWORK_SERVICE_REQUEST_TIMEOUT",
-                    "Network service request timed out",
+                    "AI_SERVICE_REQUEST_TIMEOUT",
+                    "AI service request timed out",
                 ))
             }
         }
@@ -198,6 +207,7 @@ impl Drop for ServiceClient {
 async fn read_replies(
     mut reader: BufReader<tokio::net::tcp::OwnedReadHalf>,
     state: Arc<Mutex<ClientState>>,
+    events: broadcast::Sender<AiMessageEvent>,
 ) {
     let mut line = Vec::new();
     let error = loop {
@@ -211,8 +221,8 @@ async fn read_replies(
             Ok(reply) => reply,
             Err(_) => {
                 break ServiceClientError::new(
-                    "NETWORK_SERVICE_RESPONSE_INVALID",
-                    "Cannot decode network service response",
+                    "AI_SERVICE_RESPONSE_INVALID",
+                    "Cannot decode AI service response",
                 );
             }
         };
@@ -243,9 +253,12 @@ async fn read_replies(
             }
             ServiceReply::Handshake(_) => {
                 break ServiceClientError::new(
-                    "NETWORK_SERVICE_RESPONSE_INVALID",
+                    "AI_SERVICE_RESPONSE_INVALID",
                     "Unexpected handshake response",
                 );
+            }
+            ServiceReply::Event { event } => {
+                let _ = events.send(event);
             }
         }
     };
@@ -285,8 +298,8 @@ where
         reader.consume(consumed);
         if line.len() > 1024 * 1024 {
             return Err(ServiceClientError::new(
-                "NETWORK_SERVICE_RESPONSE_TOO_LARGE",
-                "Network service response exceeds 1 MiB",
+                "AI_SERVICE_RESPONSE_TOO_LARGE",
+                "AI service response exceeds 1 MiB",
             ));
         }
         if consumed == chunk_len && line.last() == Some(&b'\n') {
@@ -301,14 +314,14 @@ async fn write_json_line<T: serde::Serialize>(
 ) -> Result<(), ServiceClientError> {
     let mut bytes = serde_json::to_vec(value).map_err(|_| {
         ServiceClientError::new(
-            "NETWORK_SERVICE_REQUEST_INVALID",
-            "Cannot encode network service request",
+            "AI_SERVICE_REQUEST_INVALID",
+            "Cannot encode AI service request",
         )
     })?;
     if bytes.len() > 1024 * 1024 {
         return Err(ServiceClientError::new(
-            "NETWORK_SERVICE_REQUEST_TOO_LARGE",
-            "Network service request exceeds 1 MiB",
+            "AI_SERVICE_REQUEST_TOO_LARGE",
+            "AI service request exceeds 1 MiB",
         ));
     }
     bytes.push(b'\n');
@@ -317,7 +330,7 @@ async fn write_json_line<T: serde::Serialize>(
 
 fn disconnected() -> ServiceClientError {
     ServiceClientError::new(
-        "NETWORK_SERVICE_DISCONNECTED",
-        "Network service connection was closed",
+        "AI_SERVICE_DISCONNECTED",
+        "AI service connection was closed",
     )
 }

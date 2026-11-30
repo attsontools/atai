@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use crate::network_protocol::ServiceError;
+use crate::transport::ServiceError;
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct DataDirectoryEnvironment {
@@ -29,9 +29,12 @@ pub fn resolve_standalone_data_directory(
     }
     .ok_or_else(|| {
         ServiceError::new(
-            "NETWORK_DATA_DIRECTORY_UNAVAILABLE",
-            "Cannot resolve the network service data directory",
+            "AI_DATA_DIRECTORY_UNAVAILABLE",
+            "Cannot resolve the AI service data directory",
         )
     })?;
-    Ok(root.join("com.attson.network").join("network-service"))
+    Ok(root
+        .join("com.attson.attool")
+        .join("native-services")
+        .join("com.attson.ai"))
 }

@@ -1,3 +1,3 @@
 fn main() {
-    atnetwork_desktop::run();
+    atai_desktop::run();
 }

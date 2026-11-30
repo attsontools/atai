@@ -1,7 +1,7 @@
 use std::fs;
 
-use atnetwork::models::{ConfigExport, MessageRow, ModelRow, ProviderRow, SessionRow};
-use atnetwork::storage::AiStore;
+use atai::models::{ConfigExport, MessageRow, ModelRow, ProviderRow, SessionRow};
+use atai::storage::AiStore;
 
 fn provider(id: &str, api_key: &str) -> ProviderRow {
     ProviderRow {

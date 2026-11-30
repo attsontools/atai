@@ -10,10 +10,10 @@ use tokio::sync::{Mutex, Notify};
 use tokio::task::JoinSet;
 use uuid::Uuid;
 
-use crate::network_protocol::{
+use crate::transport::{
     negotiate, ErrorEnvelope, ServiceError, ServiceHandshake, ServiceReply, ServiceRequest,
 };
-use crate::{write_endpoint, Endpoint, NetworkService};
+use crate::{write_endpoint, AiService, Endpoint};
 
 const MAX_LINE_BYTES: usize = 1024 * 1024;
 
@@ -22,7 +22,7 @@ pub struct ServiceServer {
     endpoint_path: PathBuf,
     data_directory: PathBuf,
     token: String,
-    service: Arc<NetworkService>,
+    service: Arc<AiService>,
     stop: Arc<Notify>,
     _lease: ServiceLease,
 }
@@ -33,20 +33,15 @@ impl ServiceServer {
         data_directory: PathBuf,
         service_version: impl Into<String>,
     ) -> Result<Self, ServiceError> {
-        Self::bind_with_service(
-            endpoint_path,
-            data_directory,
-            service_version,
-            Arc::new(NetworkService::new()),
-        )
-        .await
+        let service = Arc::new(AiService::new(&data_directory)?);
+        Self::bind_with_service(endpoint_path, data_directory, service_version, service).await
     }
 
     pub async fn bind_with_service(
         endpoint_path: PathBuf,
         data_directory: PathBuf,
         service_version: impl Into<String>,
-        service: Arc<NetworkService>,
+        service: Arc<AiService>,
     ) -> Result<Self, ServiceError> {
         fs::create_dir_all(&data_directory).map_err(|_| lease_error())?;
         let token = Uuid::new_v4().to_string();
@@ -85,7 +80,7 @@ impl ServiceServer {
                 _ = self.stop.notified() => break,
                 accepted = self.listener.accept() => {
                     let (stream, _) = accepted.map_err(|_| ServiceError::new(
-                        "NETWORK_SERVICE_ACCEPT_FAILED",
+                        "AI_SERVICE_ACCEPT_FAILED",
                         "Cannot accept service connection",
                     ))?;
                     connections.spawn(handle_connection(
@@ -100,6 +95,7 @@ impl ServiceServer {
         }
         connections.abort_all();
         while connections.join_next().await.is_some() {}
+        self.service.shutdown().await;
         let _ = fs::remove_file(&self.endpoint_path);
         Ok(())
     }
@@ -107,7 +103,7 @@ impl ServiceServer {
 
 async fn handle_connection(
     stream: TcpStream,
-    service: Arc<NetworkService>,
+    service: Arc<AiService>,
     token: String,
     data_directory: String,
 ) -> Result<(), ServiceError> {
@@ -140,8 +136,28 @@ async fn handle_connection(
     };
     write_reply(&writer, &response).await?;
 
+    let mut events = service.subscribe();
+    let event_writer = writer.clone();
+    let event_task = tokio::spawn(async move {
+        loop {
+            match events.recv().await {
+                Ok(event) => {
+                    if write_reply(&event_writer, &ServiceReply::Event { event })
+                        .await
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            }
+        }
+    });
     let mut requests = JoinSet::new();
     let result = serve_requests(&mut reader, &writer, service, &mut requests).await;
+    event_task.abort();
+    let _ = event_task.await;
     requests.abort_all();
     while requests.join_next().await.is_some() {}
     result
@@ -150,7 +166,7 @@ async fn handle_connection(
 async fn serve_requests<R>(
     reader: &mut R,
     writer: &Arc<Mutex<OwnedWriteHalf>>,
-    service: Arc<NetworkService>,
+    service: Arc<AiService>,
     requests: &mut JoinSet<()>,
 ) -> Result<(), ServiceError>
 where
@@ -172,7 +188,7 @@ where
                     &ServiceReply::Error {
                         request_id: String::new(),
                         error: ErrorEnvelope {
-                            code: "NETWORK_SERVICE_REQUEST_INVALID".into(),
+                            code: "AI_SERVICE_REQUEST_INVALID".into(),
                             message: "Cannot decode service request".into(),
                             retryable: false,
                         },
@@ -223,7 +239,7 @@ where
         reader.consume(consumed);
         if line.len() > MAX_LINE_BYTES {
             return Err(ServiceError::new(
-                "NETWORK_SERVICE_REQUEST_TOO_LARGE",
+                "AI_SERVICE_REQUEST_TOO_LARGE",
                 "Service message exceeds 1 MiB",
             ));
         }
@@ -239,7 +255,7 @@ async fn write_reply(
 ) -> Result<(), ServiceError> {
     let mut bytes = serde_json::to_vec(reply).map_err(|_| {
         ServiceError::new(
-            "NETWORK_SERVICE_RESPONSE_INVALID",
+            "AI_SERVICE_RESPONSE_INVALID",
             "Cannot encode service response",
         )
     })?;
@@ -270,8 +286,8 @@ impl ServiceLease {
             .map_err(|_| lease_error())?;
         file.try_lock_exclusive().map_err(|_| {
             ServiceError::new(
-                "NETWORK_SERVICE_ALREADY_RUNNING",
-                "Network service is already running",
+                "AI_SERVICE_ALREADY_RUNNING",
+                "AI service is already running",
             )
         })?;
         file.set_len(0).map_err(|_| lease_error())?;
@@ -300,26 +316,20 @@ impl Drop for ServiceLease {
 }
 
 fn start_error() -> ServiceError {
-    ServiceError::new(
-        "NETWORK_SERVICE_START_FAILED",
-        "Cannot start network service",
-    )
+    ServiceError::new("AI_SERVICE_START_FAILED", "Cannot start AI service")
 }
 
 fn lease_error() -> ServiceError {
-    ServiceError::new(
-        "NETWORK_SERVICE_LEASE_FAILED",
-        "Cannot acquire network service lease",
-    )
+    ServiceError::new("AI_SERVICE_LEASE_FAILED", "Cannot acquire AI service lease")
 }
 
 fn invalid_request(message: &'static str) -> ServiceError {
-    ServiceError::new("NETWORK_SERVICE_REQUEST_INVALID", message)
+    ServiceError::new("AI_SERVICE_REQUEST_INVALID", message)
 }
 
 fn disconnected() -> ServiceError {
     ServiceError::new(
-        "NETWORK_SERVICE_DISCONNECTED",
-        "Network service connection was closed",
+        "AI_SERVICE_DISCONNECTED",
+        "AI service connection was closed",
     )
 }

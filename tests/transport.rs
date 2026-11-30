@@ -3,47 +3,63 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
-use atnetwork::diagnostics::ping::{PingInvocation, PingProcessOutput, PingRunError, PingRunner};
-use atnetwork::{
-    negotiate, read_endpoint, write_endpoint, Endpoint, HandshakeRequest, NetworkService,
-    ServiceClient, ServiceHandshake, ServiceReply, ServiceRequest, ServiceServer, APP_ID,
+use atai::chat::ProviderFactory;
+use atai::models::ProviderRow;
+use atai::providers::{
+    ChatDelta, ChatFinal, ChatProvider, ChatRequest, ProviderError, ProviderModelInfo,
+};
+use atai::{
+    negotiate, write_endpoint, AiService, Endpoint, HandshakeRequest, ServiceClient, ServiceServer,
+    APP_ID,
 };
 use serde_json::json;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::TcpStream;
-use tokio::sync::Notify;
+use tokio::sync::{mpsc, oneshot, Semaphore};
 
-struct BlockingRunner {
-    started: Arc<Notify>,
-    release: Arc<Notify>,
-    dropped: Option<Arc<Notify>>,
+type ProviderFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+struct ControlledProvider {
+    model_release: Arc<Semaphore>,
+    stream_release: Arc<Semaphore>,
 }
 
-impl PingRunner for BlockingRunner {
-    fn run<'a>(
+impl ChatProvider for ControlledProvider {
+    fn stream_chat<'a>(
         &'a self,
-        _invocation: PingInvocation,
-    ) -> Pin<Box<dyn Future<Output = Result<PingProcessOutput, PingRunError>> + Send + 'a>> {
-        let started = self.started.clone();
-        let release = self.release.clone();
-        let dropped = self.dropped.clone();
+        _request: ChatRequest,
+        delta_tx: mpsc::UnboundedSender<ChatDelta>,
+        mut cancel_rx: oneshot::Receiver<()>,
+    ) -> ProviderFuture<'a, Result<ChatFinal, ProviderError>> {
         Box::pin(async move {
-            struct DropNotice(Option<Arc<Notify>>);
-            impl Drop for DropNotice {
-                fn drop(&mut self) {
-                    if let Some(notify) = &self.0 {
-                        notify.notify_one();
-                    }
+            let _ = delta_tx.send(ChatDelta::Text("background reply".into()));
+            tokio::select! {
+                permit = self.stream_release.acquire() => {
+                    permit.unwrap().forget();
+                    Ok(ChatFinal::default())
                 }
+                _ = &mut cancel_rx => Err(ProviderError::Cancelled)
             }
-            let _notice = DropNotice(dropped);
-            started.notify_one();
-            release.notified().await;
-            Ok(PingProcessOutput {
-                stdout: b"1 packets transmitted, 1 received, 0% packet loss\n".to_vec(),
-                stderr: Vec::new(),
-            })
         })
+    }
+
+    fn list_models<'a>(
+        &'a self,
+    ) -> ProviderFuture<'a, Result<Vec<ProviderModelInfo>, ProviderError>> {
+        Box::pin(async move {
+            self.model_release.acquire().await.unwrap().forget();
+            Ok(vec![ProviderModelInfo {
+                id: "remote".into(),
+                display_name: "Remote".into(),
+            }])
+        })
+    }
+}
+
+struct ControlledFactory(Arc<ControlledProvider>);
+
+impl ProviderFactory for ControlledFactory {
+    fn create(&self, _provider: &ProviderRow) -> Result<Arc<dyn ChatProvider>, ProviderError> {
+        Ok(self.0.clone())
     }
 }
 
@@ -63,6 +79,7 @@ fn handshake(data_directory: &str, token: &str) -> HandshakeRequest {
 
 #[test]
 fn handshake_rejects_wrong_identity_protocol_token_and_directory() {
+    assert_eq!(APP_ID, "com.attson.ai");
     let valid = handshake("/expected", "secret");
     assert!(negotiate(&valid, "secret", "/expected").is_ok());
 
@@ -84,17 +101,18 @@ fn handshake_rejects_wrong_identity_protocol_token_and_directory() {
 }
 
 #[tokio::test]
-async fn two_requests_on_one_connection_execute_concurrently() {
+async fn concurrent_requests_and_background_events_share_one_connection() {
     let temporary = tempfile::tempdir().unwrap();
-    let data = temporary.path().join("network-service");
+    let data = temporary.path().join("ai-service");
     let endpoint_path = data.join("service.endpoint.json");
-    let started = Arc::new(Notify::new());
-    let release = Arc::new(Notify::new());
-    let service = Arc::new(NetworkService::with_ping_runner(Arc::new(BlockingRunner {
-        started: started.clone(),
-        release: release.clone(),
-        dropped: None,
-    })));
+    let provider = Arc::new(ControlledProvider {
+        model_release: Arc::new(Semaphore::new(0)),
+        stream_release: Arc::new(Semaphore::new(0)),
+    });
+    let service = Arc::new(
+        AiService::with_dependencies(&data, Arc::new(ControlledFactory(provider.clone()))).unwrap(),
+    );
+    let session_id = seed(&service).await;
     let server = ServiceServer::bind_with_service(
         endpoint_path.clone(),
         data.clone(),
@@ -106,88 +124,86 @@ async fn two_requests_on_one_connection_execute_concurrently() {
     let stop = server.stop_handle();
     let server_task = tokio::spawn(server.run());
     let client = Arc::new(
-        ServiceClient::connect(&endpoint_path, &data, "concurrency-test")
+        ServiceClient::connect(&endpoint_path, &data, "transport-test")
             .await
             .unwrap(),
     );
+    let mut events = client.subscribe();
 
     let slow_client = client.clone();
     let slow = tokio::spawn(async move {
         slow_client
             .request(
-                "network.ping",
-                json!({ "host": "example.com", "count": 1, "timeoutSeconds": 1 }),
+                "ai.providers.models.fetch",
+                json!({ "providerId": "provider-1" }),
             )
             .await
     });
-    started.notified().await;
-
-    let fast = tokio::time::timeout(
+    tokio::task::yield_now().await;
+    let sessions = tokio::time::timeout(
         Duration::from_secs(1),
-        client.request("network.dns.resolve", json!({ "host": "localhost" })),
+        client.request("ai.sessions.list", json!({ "search": null })),
     )
     .await
-    .expect("DNS must not wait for Ping")
+    .expect("session listing must not wait for model discovery")
     .unwrap();
-    assert!(fast.get("v4").is_some());
-
-    release.notify_one();
+    assert_eq!(sessions.as_array().unwrap().len(), 1);
+    provider.model_release.add_permits(1);
     slow.await.unwrap().unwrap();
-    stop.notify_one();
-    server_task.await.unwrap().unwrap();
-}
 
-#[tokio::test]
-async fn dropping_a_connection_aborts_its_outstanding_requests() {
-    let temporary = tempfile::tempdir().unwrap();
-    let data = temporary.path().join("network-service");
-    let endpoint_path = data.join("service.endpoint.json");
-    let started = Arc::new(Notify::new());
-    let release = Arc::new(Notify::new());
-    let dropped = Arc::new(Notify::new());
-    let service = Arc::new(NetworkService::with_ping_runner(Arc::new(BlockingRunner {
-        started: started.clone(),
-        release,
-        dropped: Some(dropped.clone()),
-    })));
-    let server = ServiceServer::bind_with_service(
-        endpoint_path.clone(),
-        data.clone(),
-        env!("CARGO_PKG_VERSION"),
-        service,
-    )
-    .await
-    .unwrap();
-    let stop = server.stop_handle();
-    let server_task = tokio::spawn(server.run());
-    let endpoint = read_endpoint(&endpoint_path).unwrap();
-    let stream = TcpStream::connect(("127.0.0.1", endpoint.port))
+    let assistant_id = client
+        .request(
+            "ai.messages.send",
+            json!({
+                "sessionId": session_id,
+                "userContent": [{ "type": "text", "text": "hello" }]
+            }),
+        )
+        .await
+        .unwrap()
+        .as_str()
+        .unwrap()
+        .to_string();
+    let delta = tokio::time::timeout(Duration::from_secs(1), events.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(matches!(
+        delta,
+        atai::chat::AiMessageEvent::Delta {
+            ref message_id,
+            sequence: 1,
+            ..
+        } if message_id == &assistant_id
+    ));
+
+    drop(events);
+    drop(client);
+    provider.stream_release.add_permits(1);
+
+    let replacement = ServiceClient::connect(&endpoint_path, &data, "replacement")
         .await
         .unwrap();
-    let (reader, mut writer) = stream.into_split();
-    let mut reader = BufReader::new(reader);
-    write_line(
-        &mut writer,
-        &ServiceHandshake::Request(handshake(&data.to_string_lossy(), &endpoint.token)),
-    )
-    .await;
-    let _: ServiceReply = read_line(&mut reader).await;
-    write_line(
-        &mut writer,
-        &ServiceRequest::Request {
-            request_id: "slow-1".into(),
-            method: "network.ping".into(),
-            params: json!({ "host": "example.com", "count": 1, "timeoutSeconds": 1 }),
-        },
-    )
-    .await;
-    started.notified().await;
-    drop(writer);
-    drop(reader);
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            let summary = replacement
+                .request("ai.sessions.get", json!({ "id": session_id }))
+                .await
+                .unwrap();
+            if summary["messages"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|message| message["id"] == assistant_id && message["status"] == "done")
+            {
+                return;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("generation must finish after the original page disconnects");
 
-    tokio::time::timeout(Duration::from_secs(1), dropped.notified())
-        .await
-        .expect("request future must be aborted on EOF");
     stop.notify_one();
     server_task.await.unwrap().unwrap();
 }
@@ -195,7 +211,7 @@ async fn dropping_a_connection_aborts_its_outstanding_requests() {
 #[tokio::test]
 async fn client_rejects_an_oversized_handshake_before_eof() {
     let temporary = tempfile::tempdir().unwrap();
-    let data = temporary.path().join("network-service");
+    let data = temporary.path().join("ai-service");
     std::fs::create_dir_all(&data).unwrap();
     let endpoint_path = data.join("service.endpoint.json");
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
@@ -234,20 +250,56 @@ async fn client_rejects_an_oversized_handshake_before_eof() {
         Err(error) => error,
     };
 
-    assert_eq!(error.code, "NETWORK_SERVICE_RESPONSE_TOO_LARGE");
+    assert_eq!(error.code, "AI_SERVICE_RESPONSE_TOO_LARGE");
     peer.abort();
 }
 
-async fn write_line(writer: &mut tokio::net::tcp::OwnedWriteHalf, value: &impl serde::Serialize) {
-    let mut bytes = serde_json::to_vec(value).unwrap();
-    bytes.push(b'\n');
-    writer.write_all(&bytes).await.unwrap();
-}
-
-async fn read_line<T: serde::de::DeserializeOwned>(
-    reader: &mut BufReader<tokio::net::tcp::OwnedReadHalf>,
-) -> T {
-    let mut bytes = Vec::new();
-    reader.read_until(b'\n', &mut bytes).await.unwrap();
-    serde_json::from_slice(&bytes).unwrap()
+async fn seed(service: &AiService) -> String {
+    service
+        .request(
+            "ai.providers.upsert",
+            json!({
+                "provider": {
+                    "id": "provider-1",
+                    "name": "Provider",
+                    "kind": "openai",
+                    "baseUrl": "https://api.example.com/v1",
+                    "apiKey": "secret",
+                    "extraJson": "{}",
+                    "sortOrder": 0,
+                    "createdAt": 1,
+                    "updatedAt": 1
+                }
+            }),
+        )
+        .await
+        .unwrap();
+    service
+        .request(
+            "ai.models.upsert",
+            json!({
+                "model": {
+                    "id": "model-1",
+                    "providerId": "provider-1",
+                    "modelId": "gpt-test",
+                    "displayName": "GPT Test",
+                    "capabilities": "[\"text\"]",
+                    "temperature": null,
+                    "maxTokens": null,
+                    "sortOrder": 0,
+                    "createdAt": 1,
+                    "updatedAt": 1
+                }
+            }),
+        )
+        .await
+        .unwrap();
+    let session = service
+        .request(
+            "ai.sessions.create",
+            json!({ "title": "Chat", "modelId": "model-1" }),
+        )
+        .await
+        .unwrap();
+    session["id"].as_str().unwrap().to_string()
 }

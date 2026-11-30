@@ -28,7 +28,7 @@
   "bundle": {
     "active": true,
     "targets": ["app", "dmg", "deb", "nsis"],
-    "externalBin": ["binaries/atnetwork-service"],
+    "externalBin": ["binaries/atai-service"],
     "resources": ["../LICENSE", "../THIRD_PARTY_NOTICES.md"],
     "icon": [
       "icons/32x32.png",

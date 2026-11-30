@@ -1,5 +1,5 @@
-use atnetwork::models::{ContentPart, ProviderRow};
-use atnetwork::protocol::{parse_request, AiRequest, AI_METHODS, NATIVE_SERVICE_METHOD_NOT_FOUND};
+use atai::models::{ContentPart, ProviderRow};
+use atai::protocol::{parse_request, AiRequest, AI_METHODS, NATIVE_SERVICE_METHOD_NOT_FOUND};
 use serde_json::json;
 
 fn provider(kind: &str, base_url: &str) -> ProviderRow {
@@ -189,6 +189,6 @@ fn message_content_is_path_free_and_strict() {
 
 #[test]
 fn public_errors_are_bounded() {
-    let error = atnetwork::protocol::ProtocolError::new("AI_TEST", "x".repeat(4096));
+    let error = atai::protocol::ProtocolError::new("AI_TEST", "x".repeat(4096));
     assert_eq!(error.message.chars().count(), 2048);
 }

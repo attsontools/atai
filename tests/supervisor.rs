@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use atnetwork::{
+use atai::{
     write_endpoint, Endpoint, ServiceClient, ServiceLaunchSpec, ServiceLauncher, ServiceProcess,
     ServiceServer, ServiceSupervisor, ServiceSupervisorError,
 };
@@ -93,7 +93,7 @@ impl ServiceLauncher for PanicLauncher {
 #[tokio::test]
 async fn reuses_a_compatible_external_service_without_owning_it() {
     let temporary = tempfile::tempdir().unwrap();
-    let data = temporary.path().join("network-service");
+    let data = temporary.path().join("ai-service");
     let endpoint = data.join("service.endpoint.json");
     let server = ServiceServer::bind(endpoint.clone(), data.clone(), env!("CARGO_PKG_VERSION"))
         .await
@@ -115,7 +115,7 @@ async fn reuses_a_compatible_external_service_without_owning_it() {
 #[tokio::test]
 async fn concurrent_supervisors_converge_on_the_single_lease_owner() {
     let temporary = tempfile::tempdir().unwrap();
-    let data = temporary.path().join("network-service");
+    let data = temporary.path().join("ai-service");
     let endpoint = data.join("service.endpoint.json");
     let launcher = Arc::new(ServerLauncher::default());
     let mut first = supervisor(&endpoint, &data, launcher.clone());
@@ -132,7 +132,7 @@ async fn concurrent_supervisors_converge_on_the_single_lease_owner() {
 #[tokio::test]
 async fn stale_endpoint_and_matching_lease_are_replaced_before_launch() {
     let temporary = tempfile::tempdir().unwrap();
-    let data = temporary.path().join("network-service");
+    let data = temporary.path().join("ai-service");
     std::fs::create_dir_all(&data).unwrap();
     let endpoint = data.join("service.endpoint.json");
     let listener = StdTcpListener::bind(("127.0.0.1", 0)).unwrap();
@@ -160,7 +160,7 @@ async fn stale_endpoint_and_matching_lease_are_replaced_before_launch() {
 #[tokio::test]
 async fn disconnect_drops_only_the_shell_owned_child() {
     let temporary = tempfile::tempdir().unwrap();
-    let data = temporary.path().join("network-service");
+    let data = temporary.path().join("ai-service");
     let endpoint = data.join("service.endpoint.json");
     let launcher = Arc::new(ServerLauncher::default());
     let mut supervisor = supervisor(&endpoint, &data, launcher.clone());

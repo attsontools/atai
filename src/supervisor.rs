@@ -90,10 +90,7 @@ impl ServiceLauncher for CommandServiceLauncher {
             .stdin(Stdio::null())
             .spawn()
             .map_err(|_| {
-                ServiceSupervisorError::new(
-                    "NETWORK_SERVICE_START_FAILED",
-                    "Cannot start network service",
-                )
+                ServiceSupervisorError::new("AI_SERVICE_START_FAILED", "Cannot start AI service")
             })?;
         Ok(Box::new(ChildProcess(child)))
     }
@@ -195,8 +192,8 @@ impl ServiceSupervisor {
             .map_err(|error| ServiceSupervisorError::new(error.code, error.message))?;
         if endpoint.service_version != self.service_version {
             return Err(ServiceSupervisorError::new(
-                "NETWORK_SERVICE_VERSION_UNSUPPORTED",
-                "Network service version does not match the client",
+                "AI_SERVICE_VERSION_UNSUPPORTED",
+                "AI service version does not match the client",
             ));
         }
         Ok(())
@@ -230,17 +227,15 @@ impl ServiceSupervisor {
                     self.process = None;
                 } else {
                     return Err(ServiceSupervisorError::new(
-                        "NETWORK_SERVICE_START_FAILED",
-                        format!(
-                            "Network service exited before it became ready (status {exit_code})"
-                        ),
+                        "AI_SERVICE_START_FAILED",
+                        format!("AI service exited before it became ready (status {exit_code})"),
                     ));
                 }
             }
             if Instant::now() >= deadline {
                 return Err(ServiceSupervisorError::new(
-                    "NETWORK_SERVICE_START_TIMEOUT",
-                    "Network service did not become ready before the startup timeout",
+                    "AI_SERVICE_START_TIMEOUT",
+                    "AI service did not become ready before the startup timeout",
                 ));
             }
             sleep(READINESS_POLL_INTERVAL).await;
@@ -255,15 +250,15 @@ impl ServiceSupervisor {
             .map(|status| status.flatten())
             .map_err(|_| {
                 ServiceSupervisorError::new(
-                    "NETWORK_SERVICE_START_FAILED",
-                    "Cannot inspect network service process",
+                    "AI_SERVICE_START_FAILED",
+                    "Cannot inspect AI service process",
                 )
             })
     }
 }
 
 fn is_stale_endpoint_error(code: &str) -> bool {
-    code == "NETWORK_SERVICE_NOT_RUNNING"
+    code == "AI_SERVICE_NOT_RUNNING"
 }
 
 fn remove_stale_endpoint(path: &Path, data_directory: &Path) -> Result<(), ServiceSupervisorError> {
@@ -271,8 +266,8 @@ fn remove_stale_endpoint(path: &Path, data_directory: &Path) -> Result<(), Servi
         .map_err(|error| ServiceSupervisorError::new(error.code, error.message))?;
     std::fs::remove_file(path).map_err(|_| {
         ServiceSupervisorError::new(
-            "NETWORK_SERVICE_ENDPOINT_WRITE_FAILED",
-            "Cannot remove stale network service endpoint",
+            "AI_SERVICE_ENDPOINT_WRITE_FAILED",
+            "Cannot remove stale AI service endpoint",
         )
     })?;
     let lease_path = data_directory.join("service.lock");
@@ -280,8 +275,8 @@ fn remove_stale_endpoint(path: &Path, data_directory: &Path) -> Result<(), Servi
         if lease.lines().next() == Some(endpoint.token.as_str()) {
             std::fs::remove_file(lease_path).map_err(|_| {
                 ServiceSupervisorError::new(
-                    "NETWORK_SERVICE_LEASE_FAILED",
-                    "Cannot remove stale network service lease",
+                    "AI_SERVICE_LEASE_FAILED",
+                    "Cannot remove stale AI service lease",
                 )
             })?;
         }

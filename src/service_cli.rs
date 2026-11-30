@@ -1,7 +1,7 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-use crate::network_protocol::ServiceError;
+use crate::transport::ServiceError;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServiceRunOptions {
@@ -45,7 +45,7 @@ fn required_path(value: Option<OsString>) -> Result<PathBuf, ServiceError> {
 
 fn invalid_arguments() -> ServiceError {
     ServiceError::new(
-        "NETWORK_SERVICE_ARGUMENT_INVALID",
-        "usage: atnetwork-service --endpoint <path> --data-directory <path>",
+        "AI_SERVICE_ARGUMENT_INVALID",
+        "usage: atai-service --endpoint <path> --data-directory <path>",
     )
 }

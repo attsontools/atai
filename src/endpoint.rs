@@ -3,7 +3,7 @@ use std::{fs, path::Path};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::network_protocol::ServiceError;
+use crate::transport::ServiceError;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -27,7 +27,7 @@ pub fn write_endpoint(path: &Path, endpoint: &Endpoint) -> Result<(), ServiceErr
 pub fn read_endpoint(path: &Path) -> Result<Endpoint, ServiceError> {
     let bytes = fs::read(path).map_err(|_| {
         ServiceError::new(
-            "NETWORK_SERVICE_ENDPOINT_READ_FAILED",
+            "AI_SERVICE_ENDPOINT_READ_FAILED",
             "Cannot read service endpoint",
         )
     })?;
@@ -47,10 +47,7 @@ fn validate(endpoint: &Endpoint) -> Result<(), ServiceError> {
 }
 
 fn endpoint_error() -> ServiceError {
-    ServiceError::new(
-        "NETWORK_SERVICE_ENDPOINT_INVALID",
-        "Service endpoint is invalid",
-    )
+    ServiceError::new("AI_SERVICE_ENDPOINT_INVALID", "Service endpoint is invalid")
 }
 
 fn set_private_permissions(path: &Path) -> Result<(), ServiceError> {

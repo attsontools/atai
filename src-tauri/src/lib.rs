@@ -1,34 +1,71 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use atnetwork::{
+use atai::{
     resolve_standalone_data_directory, DataDirectoryEnvironment, ServiceSupervisor,
     ServiceSupervisorError, StandaloneService,
 };
 use serde_json::Value;
-use tauri::{Manager, State};
+use tauri::async_runtime::{JoinHandle, Mutex};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(10);
 
-#[tauri::command]
-async fn network_service_connect(
-    service: State<'_, StandaloneService>,
-) -> Result<(), ServiceSupervisorError> {
-    service.connect().await
+struct DesktopService {
+    service: StandaloneService,
+    event_forwarder: Mutex<Option<JoinHandle<()>>>,
+}
+
+impl DesktopService {
+    fn new(service: StandaloneService) -> Self {
+        Self {
+            service,
+            event_forwarder: Mutex::new(None),
+        }
+    }
+
+    async fn connect(&self, app: AppHandle) -> Result<(), ServiceSupervisorError> {
+        self.service.connect().await?;
+        let mut forwarder = self.event_forwarder.lock().await;
+        if forwarder.is_none() {
+            let mut events = self.service.subscribe().await?;
+            *forwarder = Some(tauri::async_runtime::spawn(async move {
+                while let Ok(event) = events.recv().await {
+                    let _ = app.emit("ai://message-event", event);
+                }
+            }));
+        }
+        Ok(())
+    }
+
+    async fn disconnect(&self) {
+        if let Some(forwarder) = self.event_forwarder.lock().await.take() {
+            forwarder.abort();
+        }
+        self.service.disconnect().await;
+    }
 }
 
 #[tauri::command]
-async fn network_service_request(
-    service: State<'_, StandaloneService>,
+async fn ai_service_connect(
+    service: State<'_, DesktopService>,
+    app: AppHandle,
+) -> Result<(), ServiceSupervisorError> {
+    service.connect(app).await
+}
+
+#[tauri::command]
+async fn ai_service_request(
+    service: State<'_, DesktopService>,
     method: String,
     params: Value,
 ) -> Result<Value, ServiceSupervisorError> {
-    service.request(method, params).await
+    service.service.request(method, params).await
 }
 
 #[tauri::command]
-async fn network_service_disconnect(
-    service: State<'_, StandaloneService>,
+async fn ai_service_disconnect(
+    service: State<'_, DesktopService>,
 ) -> Result<(), ServiceSupervisorError> {
     service.disconnect().await;
     Ok(())
@@ -46,25 +83,25 @@ pub fn run() {
                 endpoint_path,
                 data_directory,
                 executable,
-                "atnetwork-standalone",
+                "atai-standalone",
                 env!("CARGO_PKG_VERSION"),
                 STARTUP_TIMEOUT,
             );
-            app.manage(StandaloneService::new(supervisor));
+            app.manage(DesktopService::new(StandaloneService::new(supervisor)));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            network_service_connect,
-            network_service_request,
-            network_service_disconnect
+            ai_service_connect,
+            ai_service_request,
+            ai_service_disconnect
         ])
         .run(tauri::generate_context!())
-        .expect("failed to run AT Network");
+        .expect("failed to run AT AI");
 }
 
 fn standalone_data_directory() -> Result<PathBuf, Box<dyn std::error::Error>> {
     #[cfg(debug_assertions)]
-    if let Some(path) = std::env::var_os("ATNETWORK_DATA_DIR") {
+    if let Some(path) = std::env::var_os("ATAI_DATA_DIR") {
         return Ok(PathBuf::from(path));
     }
     let environment = DataDirectoryEnvironment {
@@ -78,13 +115,13 @@ fn standalone_data_directory() -> Result<PathBuf, Box<dyn std::error::Error>> {
 
 fn service_executable(app: &tauri::App) -> Result<PathBuf, Box<dyn std::error::Error>> {
     #[cfg(debug_assertions)]
-    if let Some(path) = std::env::var_os("ATNETWORK_SERVICE_EXECUTABLE") {
+    if let Some(path) = std::env::var_os("ATAI_SERVICE_EXECUTABLE") {
         return Ok(PathBuf::from(path));
     }
     let executable_name = if cfg!(windows) {
-        "atnetwork-service.exe"
+        "atai-service.exe"
     } else {
-        "atnetwork-service"
+        "atai-service"
     };
     Ok(app.path().resource_dir()?.join(executable_name))
 }

@@ -1,8 +1,9 @@
 use std::sync::Arc;
 
 use serde_json::Value;
-use tokio::sync::{Mutex, RwLock};
+use tokio::sync::{broadcast, Mutex, RwLock};
 
+use crate::chat::AiMessageEvent;
 use crate::{ServiceClient, ServiceSupervisor, ServiceSupervisorError};
 
 pub struct StandaloneService {
@@ -19,6 +20,9 @@ impl StandaloneService {
     }
 
     pub async fn connect(&self) -> Result<(), ServiceSupervisorError> {
+        if self.client.read().await.is_some() {
+            return Ok(());
+        }
         let client = Arc::new(self.supervisor.lock().await.connect().await?);
         *self.client.write().await = Some(client);
         Ok(())
@@ -31,11 +35,27 @@ impl StandaloneService {
     ) -> Result<Value, ServiceSupervisorError> {
         let client = self.client.read().await.clone().ok_or_else(|| {
             ServiceSupervisorError::new(
-                "NETWORK_SERVICE_NOT_CONNECTED",
-                "Network service has not been connected",
+                "AI_SERVICE_NOT_CONNECTED",
+                "AI service has not been connected",
             )
         })?;
         client.request(method, params).await.map_err(Into::into)
+    }
+
+    pub async fn subscribe(
+        &self,
+    ) -> Result<broadcast::Receiver<AiMessageEvent>, ServiceSupervisorError> {
+        self.client
+            .read()
+            .await
+            .as_ref()
+            .map(|client| client.subscribe())
+            .ok_or_else(|| {
+                ServiceSupervisorError::new(
+                    "AI_SERVICE_NOT_CONNECTED",
+                    "AI service has not been connected",
+                )
+            })
     }
 
     pub async fn disconnect(&self) {

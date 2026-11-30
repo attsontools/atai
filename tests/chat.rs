@@ -4,12 +4,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use atnetwork::chat::{AiChatEngine, AiMessageEvent, EventSink, ProviderFactory};
-use atnetwork::models::{ContentPart, ModelRow, ProviderRow, SessionRow};
-use atnetwork::providers::{
+use atai::chat::{AiChatEngine, AiMessageEvent, EventSink, ProviderFactory};
+use atai::models::{ContentPart, ModelRow, ProviderRow, SessionRow};
+use atai::providers::{
     ChatDelta, ChatFinal, ChatProvider, ChatRequest, ProviderError, ProviderModelInfo,
 };
-use atnetwork::storage::AiStore;
+use atai::storage::AiStore;
 use tokio::sync::{mpsc, oneshot, Semaphore};
 
 type ProviderFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
