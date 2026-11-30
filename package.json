@@ -8,6 +8,8 @@
     "dev": "vite --host 127.0.0.1 --port 1430",
     "build": "tsc --noEmit && vite build",
     "build:plugin": "tsc --noEmit && vite build --mode plugin --outDir dist-plugin",
+    "package:plugin": "pnpm build:plugin && node scripts/package-plugin.mjs",
+    "package:plugin:test": "pnpm build:plugin && node scripts/package-plugin.mjs --test-signing",
     "stage:service": "node scripts/stage-service.mjs",
     "test": "vitest run",
     "tauri": "tauri",
