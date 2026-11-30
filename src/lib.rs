@@ -1,9 +1,11 @@
+pub mod chat;
 mod client;
 pub mod diagnostics;
 mod endpoint;
 pub mod models;
 pub mod network_protocol;
 pub mod protocol;
+pub mod providers;
 mod server;
 pub mod service;
 mod service_cli;
