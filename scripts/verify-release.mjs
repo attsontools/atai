@@ -36,8 +36,8 @@ export function assertVersionAlignment({
 export function expectedReleaseAssets(version) {
   requireSemver(version);
   return TARGETS.flatMap(([, os, arch, extension]) => [
-    `AT.Network_${version}_${os}_${arch}.atpkg`,
-    `AT.Network_${version}_${os}_${arch}.${extension}`
+    `AT.AI_${version}_${os}_${arch}.atpkg`,
+    `AT.AI_${version}_${os}_${arch}.${extension}`
   ]).sort();
 }
 
@@ -48,7 +48,7 @@ export function requiredPluginReleaseEntries(os) {
     'THIRD_PARTY_NOTICES.md',
     'manifest.json',
     'manifest.sig',
-    `native/atnetwork-service${extension}`,
+    `native/atai-service${extension}`,
     'ui/index.html'
   ].sort();
 }
@@ -84,9 +84,9 @@ export async function verifyReleaseAssets(directory, version, env = process.env)
 export async function verifyPackageAsset(packagePath, version, env = process.env) {
   const fileName = path.basename(packagePath);
   const targetTuple = TARGETS.find(([, os, arch]) => (
-    fileName === `AT.Network_${version}_${os}_${arch}.atpkg`
+    fileName === `AT.AI_${version}_${os}_${arch}.atpkg`
   ));
-  if (!targetTuple) throw new Error(`Unsupported Network package name: ${fileName}`);
+  if (!targetTuple) throw new Error(`Unsupported AI package name: ${fileName}`);
   const target = resolveReleaseTarget(targetTuple[0]);
   if (pluginPackageFileName(version, target) !== fileName) {
     throw new Error(`Package target does not match file name: ${fileName}`);
@@ -100,11 +100,11 @@ export async function verifyPackageAsset(packagePath, version, env = process.env
 }
 
 function verificationIdentity(env) {
-  const keyId = env.ATNETWORK_PUBLISHER_KEY_ID?.trim();
-  const publicRaw = env.ATNETWORK_PUBLISHER_PUBLIC_KEY?.trim();
+  const keyId = env.ATAI_PUBLISHER_KEY_ID?.trim();
+  const publicRaw = env.ATAI_PUBLISHER_PUBLIC_KEY?.trim();
   if (!keyId && !publicRaw) return localTestSigningKey();
   if (!keyId || !publicRaw || !/^[A-Za-z0-9+/]{43}=$/.test(publicRaw)) {
-    throw new Error('Network Publisher verification identity is incomplete');
+    throw new Error('AI Publisher verification identity is incomplete');
   }
   const publicKey = createPublicKey({
     key: {
@@ -161,7 +161,7 @@ async function main([command, ...args]) {
   }
   if (command === 'package' && args.length === 2) {
     await verifyPackageAsset(args[0], args[1]);
-    console.log(`Network package matches ${args[1]}`);
+    console.log(`AI package matches ${args[1]}`);
     return;
   }
   if (command === 'assets' && args.length === 2) {

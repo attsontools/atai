@@ -18,7 +18,7 @@ import {
 } from '../scripts/package-plugin.mjs';
 
 const temporaryRoots: string[] = [];
-const permissions = ['host.theme.read', 'host.network.diagnostics'];
+const permissions = ['host.theme.read', 'host.ai.chat'];
 
 function payload(target: ReturnType<typeof resolveReleaseTarget>) {
   return Object.fromEntries(requiredPayloadPaths(target).map((relative, index) => [
@@ -28,11 +28,11 @@ function payload(target: ReturnType<typeof resolveReleaseTarget>) {
 }
 
 async function fixtureRoot() {
-  const root = await mkdtemp(path.join(tmpdir(), 'atnetwork-package-test-'));
+  const root = await mkdtemp(path.join(tmpdir(), 'atai-package-test-'));
   temporaryRoots.push(root);
   await mkdir(path.join(root, 'dist-plugin', 'assets'), { recursive: true });
   await mkdir(path.join(root, 'src-tauri', 'binaries'), { recursive: true });
-  await writeFile(path.join(root, 'dist-plugin', 'index.html'), '<main>network</main>');
+  await writeFile(path.join(root, 'dist-plugin', 'index.html'), '<main>ai</main>');
   await writeFile(path.join(root, 'dist-plugin', 'assets', 'app.js'), 'export {};');
   await writeFile(path.join(root, 'LICENSE'), 'test application license');
   await writeFile(path.join(root, 'THIRD_PARTY_NOTICES.md'), 'test notices');
@@ -40,7 +40,7 @@ async function fixtureRoot() {
 }
 
 async function repack(packagePath: string, mutate: (directory: string) => Promise<void>) {
-  const directory = await mkdtemp(path.join(tmpdir(), 'atnetwork-repack-test-'));
+  const directory = await mkdtemp(path.join(tmpdir(), 'atai-repack-test-'));
   temporaryRoots.push(directory);
   const extract = spawnSync('unzip', ['-q', packagePath, '-d', directory]);
   expect(extract.status).toBe(0);
@@ -61,43 +61,43 @@ afterEach(async () => {
   })));
 });
 
-describe('Network plugin package contract', () => {
-  it('declares the Network Host API and signed on-demand service', () => {
+describe('AI plugin package contract', () => {
+  it('declares the AI Host API and signed on-demand service', () => {
     const target = resolveReleaseTarget('x86_64-unknown-linux-gnu');
     const files = payload(target);
     const manifest = createPluginManifest({
       version: '0.1.0-alpha.0',
       target,
-      publisherKeyId: 'attson-network-test',
+      publisherKeyId: 'attson-ai-test',
       files
     });
 
-    expect(manifest.appId).toBe('com.attson.network');
-    expect(manifest.name).toBe('网络工具');
+    expect(manifest.appId).toBe('com.attson.ai');
+    expect(manifest.name).toBe('AI 助手');
     expect(manifest.hostApi).toEqual({ min: '2.0.0', max: '2.x' });
     expect(manifest.permissions).toEqual(permissions);
     expect(manifest.nativeService).toEqual({
-      entry: 'native/atnetwork-service',
+      entry: 'native/atai-service',
       version: '0.1.0-alpha.0',
-      sha256: files['native/atnetwork-service'],
+      sha256: files['native/atai-service'],
       protocolVersion: 1,
-      lifecycle: 'onDemand'
+      lifecycle: 'background'
     });
   });
 
   it('maps all five target triples to deterministic package and service names', () => {
     const expectations = [
-      ['aarch64-apple-darwin', 'macos', 'aarch64', 'atnetwork-service'],
-      ['x86_64-apple-darwin', 'macos', 'x86_64', 'atnetwork-service'],
-      ['aarch64-unknown-linux-gnu', 'linux', 'aarch64', 'atnetwork-service'],
-      ['x86_64-unknown-linux-gnu', 'linux', 'x86_64', 'atnetwork-service'],
-      ['x86_64-pc-windows-msvc', 'windows', 'x86_64', 'atnetwork-service.exe']
+      ['aarch64-apple-darwin', 'macos', 'aarch64', 'atai-service'],
+      ['x86_64-apple-darwin', 'macos', 'x86_64', 'atai-service'],
+      ['aarch64-unknown-linux-gnu', 'linux', 'aarch64', 'atai-service'],
+      ['x86_64-unknown-linux-gnu', 'linux', 'x86_64', 'atai-service'],
+      ['x86_64-pc-windows-msvc', 'windows', 'x86_64', 'atai-service.exe']
     ];
     for (const [triple, targetOs, targetArch, serviceFileName] of expectations) {
       const target = resolveReleaseTarget(triple);
       expect(target).toEqual({ targetTriple: triple, targetOs, targetArch, serviceFileName });
       expect(pluginPackageFileName('0.1.0', target))
-        .toBe(`AT.Network_0.1.0_${targetOs}_${targetArch}.atpkg`);
+        .toBe(`AT.AI_0.1.0_${targetOs}_${targetArch}.atpkg`);
     }
     expect(() => resolveReleaseTarget('wasm32-unknown-unknown')).toThrow(/Unsupported/);
   });
@@ -107,26 +107,26 @@ describe('Network plugin package contract', () => {
     expect(requiredPayloadPaths(target)).toEqual([
       'LICENSE',
       'THIRD_PARTY_NOTICES.md',
-      'native/atnetwork-service',
+      'native/atai-service',
       'ui/index.html'
     ]);
     const files = { ...payload(target), 'ui/assets/app.js': 'f'.repeat(64) };
     expect(() => createPluginManifest({
-      version: '0.1.0', target, publisherKeyId: 'attson-network-test', files
+      version: '0.1.0', target, publisherKeyId: 'attson-ai-test', files
     })).not.toThrow();
     expect(() => createPluginManifest({
       version: '0.1.0',
       target,
-      publisherKeyId: 'attson-network-test',
+      publisherKeyId: 'attson-ai-test',
       files: { ...files, 'native/ping': 'f'.repeat(64) }
     })).toThrow(/unexpected non-UI payload/);
-    const { ['native/atnetwork-service']: _, ...missingService } = files;
+    const { ['native/atai-service']: _, ...missingService } = files;
     expect(() => createPluginManifest({
       version: '0.1.0',
       target,
-      publisherKeyId: 'attson-network-test',
-      files: { ...missingService, 'native/atnetwork-service.exe': 'f'.repeat(64) }
-    })).toThrow(/missing native\/atnetwork-service/);
+      publisherKeyId: 'attson-ai-test',
+      files: { ...missingService, 'native/atai-service.exe': 'f'.repeat(64) }
+    })).toThrow(/missing native\/atai-service/);
   });
 
   it('requires a production Publisher key pair and rejects the test key ID', () => {
@@ -138,20 +138,20 @@ describe('Network plugin package contract', () => {
     const wrongPublicRaw = Buffer.from(other.publicKey.export({ format: 'jwk' }).x, 'base64url')
       .toString('base64');
     const input = {
-      ATNETWORK_PUBLISHER_KEY_ID: 'attson-network-2026-01',
-      ATNETWORK_PUBLISHER_PRIVATE_KEY: privatePem,
-      ATNETWORK_PUBLISHER_PUBLIC_KEY: publicRaw
+      ATAI_PUBLISHER_KEY_ID: 'attson-ai-2026-01',
+      ATAI_PUBLISHER_PRIVATE_KEY: privatePem,
+      ATAI_PUBLISHER_PUBLIC_KEY: publicRaw
     };
 
-    expect(loadPublisherSigningConfig(input).keyId).toBe('attson-network-2026-01');
+    expect(loadPublisherSigningConfig(input).keyId).toBe('attson-ai-2026-01');
     expect(() => loadPublisherSigningConfig({})).toThrow(/KEY_ID is required/);
     expect(() => loadPublisherSigningConfig({
       ...input,
-      ATNETWORK_PUBLISHER_KEY_ID: localTestSigningKey().keyId
+      ATAI_PUBLISHER_KEY_ID: localTestSigningKey().keyId
     })).toThrow(/test signing key/);
     expect(() => loadPublisherSigningConfig({
       ...input,
-      ATNETWORK_PUBLISHER_PUBLIC_KEY: wrongPublicRaw
+      ATAI_PUBLISHER_PUBLIC_KEY: wrongPublicRaw
     })).toThrow(/does not match/);
   });
 
@@ -168,7 +168,7 @@ describe('Network plugin package contract', () => {
       const target = resolveReleaseTarget(triple);
       const extension = target.targetOs === 'windows' ? '.exe' : '';
       await writeFile(
-        path.join(root, 'src-tauri', 'binaries', `atnetwork-service-${triple}${extension}`),
+        path.join(root, 'src-tauri', 'binaries', `atai-service-${triple}${extension}`),
         `service:${triple}`
       );
       const result = await buildTestPackage({ root, version: '0.1.0', targetTriple: triple });

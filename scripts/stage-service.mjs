@@ -7,12 +7,12 @@ import { releaseCargoEnv } from './release-cargo-env.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const release = process.argv.includes('--release');
-const target = process.env.ATNETWORK_RELEASE_TARGET
+const target = process.env.ATAI_RELEASE_TARGET
   || process.env.TAURI_ENV_TARGET_TRIPLE
   || rustHostTarget();
 const extension = target.includes('windows') ? '.exe' : '';
 const profile = release ? 'release' : 'debug';
-const cargoArgs = ['build', '--bin', 'atnetwork-service', '--target', target];
+const cargoArgs = ['build', '--bin', 'atai-service', '--target', target];
 if (release) cargoArgs.push('--release');
 execFileSync('cargo', cargoArgs, {
   cwd: root,
@@ -22,9 +22,9 @@ execFileSync('cargo', cargoArgs, {
 
 const binaryDirectory = resolve(root, 'src-tauri', 'binaries');
 mkdirSync(binaryDirectory, { recursive: true });
-const destination = resolve(binaryDirectory, `atnetwork-service-${target}${extension}`);
+const destination = resolve(binaryDirectory, `atai-service-${target}${extension}`);
 copyFileSync(
-  resolve(root, 'target', target, profile, `atnetwork-service${extension}`),
+  resolve(root, 'target', target, profile, `atai-service${extension}`),
   destination
 );
 if (!extension) chmodSync(destination, 0o755);

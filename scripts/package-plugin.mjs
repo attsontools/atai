@@ -9,13 +9,13 @@ import { parseManifest } from '@attson/plugin-sdk';
 import { signManifest, verifyManifestSignature } from '@attson/plugin-sdk/node';
 
 const TARGETS = {
-  'aarch64-apple-darwin': ['macos', 'aarch64', 'atnetwork-service'],
-  'x86_64-apple-darwin': ['macos', 'x86_64', 'atnetwork-service'],
-  'aarch64-unknown-linux-gnu': ['linux', 'aarch64', 'atnetwork-service'],
-  'x86_64-unknown-linux-gnu': ['linux', 'x86_64', 'atnetwork-service'],
-  'x86_64-pc-windows-msvc': ['windows', 'x86_64', 'atnetwork-service.exe']
+  'aarch64-apple-darwin': ['macos', 'aarch64', 'atai-service'],
+  'x86_64-apple-darwin': ['macos', 'x86_64', 'atai-service'],
+  'aarch64-unknown-linux-gnu': ['linux', 'aarch64', 'atai-service'],
+  'x86_64-unknown-linux-gnu': ['linux', 'x86_64', 'atai-service'],
+  'x86_64-pc-windows-msvc': ['windows', 'x86_64', 'atai-service.exe']
 };
-const TEST_KEY_ID = 'attson-network-test';
+const TEST_KEY_ID = 'attson-ai-test';
 const MAX_FILE_BYTES = 100 * 1024 * 1024;
 const MAX_NATIVE_FILE_BYTES = 128 * 1024 * 1024;
 
@@ -31,7 +31,7 @@ export function resolveReleaseTarget(targetTriple) {
 }
 
 export function pluginPackageFileName(version, target) {
-  return `AT.Network_${version}_${target.targetOs}_${target.targetArch}.atpkg`;
+  return `AT.AI_${version}_${target.targetOs}_${target.targetArch}.atpkg`;
 }
 
 export function requiredPayloadPaths(target) {
@@ -72,20 +72,20 @@ export function createPluginManifest({ version, target, publisherKeyId, files })
   const serviceEntry = `native/${target.serviceFileName}`;
   return parseManifest({
     schemaVersion: 1,
-    appId: 'com.attson.network',
-    name: '网络工具',
+    appId: 'com.attson.ai',
+    name: 'AI 助手',
     version,
     publisher: { id: 'com.attson', name: 'Attson', keyId: publisherKeyId },
     target: { os: target.targetOs, arch: target.targetArch },
     hostApi: { min: '2.0.0', max: '2.x' },
     ui: { entry: 'ui/index.html' },
-    permissions: ['host.theme.read', 'host.network.diagnostics'],
+    permissions: ['host.theme.read', 'host.ai.chat'],
     nativeService: {
       entry: serviceEntry,
       version,
       sha256: files[serviceEntry],
       protocolVersion: 1,
-      lifecycle: 'onDemand'
+      lifecycle: 'background'
     },
     files
   });
@@ -93,7 +93,7 @@ export function createPluginManifest({ version, target, publisherKeyId, files })
 
 export async function buildPluginPackage({ root, version, targetTriple, signing }) {
   const target = resolveReleaseTarget(targetTriple);
-  const stage = await mkdtemp(path.join(tmpdir(), 'atnetwork-plugin-'));
+  const stage = await mkdtemp(path.join(tmpdir(), 'atai-plugin-'));
   const artifacts = path.join(root, 'artifacts');
   const output = path.join(artifacts, pluginPackageFileName(version, target));
   try {
@@ -152,25 +152,25 @@ export function buildTestPackage({ root, version, targetTriple }) {
 }
 
 export function loadPublisherSigningConfig(env) {
-  const keyId = env.ATNETWORK_PUBLISHER_KEY_ID?.trim();
-  if (!keyId) throw new Error('ATNETWORK_PUBLISHER_KEY_ID is required');
+  const keyId = env.ATAI_PUBLISHER_KEY_ID?.trim();
+  if (!keyId) throw new Error('ATAI_PUBLISHER_KEY_ID is required');
   if (keyId === TEST_KEY_ID) throw new Error('Production packaging cannot use the test signing key');
-  const encodedKey = env.ATNETWORK_PUBLISHER_PRIVATE_KEY?.trim();
-  if (!encodedKey) throw new Error('ATNETWORK_PUBLISHER_PRIVATE_KEY is required');
-  const encodedPublicKey = env.ATNETWORK_PUBLISHER_PUBLIC_KEY?.trim();
-  if (!encodedPublicKey) throw new Error('ATNETWORK_PUBLISHER_PUBLIC_KEY is required');
+  const encodedKey = env.ATAI_PUBLISHER_PRIVATE_KEY?.trim();
+  if (!encodedKey) throw new Error('ATAI_PUBLISHER_PRIVATE_KEY is required');
+  const encodedPublicKey = env.ATAI_PUBLISHER_PUBLIC_KEY?.trim();
+  if (!encodedPublicKey) throw new Error('ATAI_PUBLISHER_PUBLIC_KEY is required');
   if (!/^[A-Za-z0-9+/]{43}=$/.test(encodedPublicKey)) {
-    throw new Error('ATNETWORK_PUBLISHER_PUBLIC_KEY must be a raw Ed25519 public key');
+    throw new Error('ATAI_PUBLISHER_PUBLIC_KEY must be a raw Ed25519 public key');
   }
 
   let privateKey;
   try {
     privateKey = createPrivateKey(encodedKey);
   } catch {
-    throw new Error('ATNETWORK_PUBLISHER_PRIVATE_KEY must be an Ed25519 private key');
+    throw new Error('ATAI_PUBLISHER_PRIVATE_KEY must be an Ed25519 private key');
   }
   if (privateKey.asymmetricKeyType !== 'ed25519') {
-    throw new Error('ATNETWORK_PUBLISHER_PRIVATE_KEY must be an Ed25519 private key');
+    throw new Error('ATAI_PUBLISHER_PRIVATE_KEY must be an Ed25519 private key');
   }
   const publicKey = createPublicKey(privateKey);
   const derived = publicKey.export({ format: 'jwk' });
@@ -186,7 +186,7 @@ export async function verifyPluginPackage(packagePath, publicKey, expected) {
   if (path.basename(packagePath) !== expectedName) {
     throw new Error(`Package file name must be ${expectedName}`);
   }
-  const extracted = await mkdtemp(path.join(tmpdir(), 'atnetwork-verify-'));
+  const extracted = await mkdtemp(path.join(tmpdir(), 'atai-verify-'));
   try {
     const archiveEntries = listArchiveEntries(packagePath);
     if (new Set(archiveEntries).size !== archiveEntries.length) {
@@ -203,7 +203,7 @@ export async function verifyPluginPackage(packagePath, publicKey, expected) {
     if (!verifyManifestSignature(manifest, signature, publicKey)) {
       throw new Error('Plugin manifest signature is invalid');
     }
-    requireEqual(manifest.appId, 'com.attson.network', 'app ID');
+    requireEqual(manifest.appId, 'com.attson.ai', 'app ID');
     requireEqual(manifest.version, expected.version, 'version');
     requireEqual(manifest.publisher.keyId, expected.publisherKeyId, 'Publisher Key ID');
     requireEqual(manifest.target.os, expected.target.targetOs, 'target OS');
@@ -213,7 +213,7 @@ export async function verifyPluginPackage(packagePath, publicKey, expected) {
     requireEqual(manifest.ui.entry, 'ui/index.html', 'main UI entry');
     requireEqual(
       JSON.stringify(manifest.permissions),
-      JSON.stringify(['host.theme.read', 'host.network.diagnostics']),
+      JSON.stringify(['host.theme.read', 'host.ai.chat']),
       'permissions'
     );
     requireEqual(
@@ -223,7 +223,7 @@ export async function verifyPluginPackage(packagePath, publicKey, expected) {
     );
     requireEqual(manifest.nativeService?.version, expected.version, 'native service version');
     requireEqual(manifest.nativeService?.protocolVersion, 1, 'native service protocol');
-    requireEqual(manifest.nativeService?.lifecycle, 'onDemand', 'native service lifecycle');
+    requireEqual(manifest.nativeService?.lifecycle, 'background', 'native service lifecycle');
     assertPayloadLayout(expected.target, manifest.files);
     for (const relative of requiredPayloadPaths(expected.target)) {
       if (!manifest.files[relative]) throw new Error(`Plugin payload is missing ${relative}`);
@@ -253,7 +253,7 @@ function stagedBinary(root, target) {
     root,
     'src-tauri',
     'binaries',
-    `atnetwork-service-${target.targetTriple}${extension}`
+    `atai-service-${target.targetTriple}${extension}`
   );
 }
 
@@ -351,7 +351,7 @@ async function main() {
   const result = await buildPluginPackage({
     root,
     version: packageJson.version,
-    targetTriple: process.env.ATNETWORK_RELEASE_TARGET || rustHostTarget(),
+    targetTriple: process.env.ATAI_RELEASE_TARGET || rustHostTarget(),
     signing
   });
   console.log(result.output);
