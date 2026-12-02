@@ -18,12 +18,13 @@ AT Tool's `production_extracted_ai_lifecycle` installed the official macOS arm64
 
 The Host packaged Ollama test passed streaming, split UTF-8, token usage, cancellation, HTTP errors, retry, background completion without a UI subscriber, persisted reopening and stable `AI_STREAM_INTERRUPTED` recovery after a forced service stop. This test found a real Host event-envelope mismatch; the transport regression test failed before the fix and passed afterward.
 
-`scripts/verify-production-service.py` exercised the official Linux arm64 baseline in an isolated Ubuntu 24.04 container. A temporary CA and local TLS provider server cover **OpenAI-compatible, Anthropic and Ollama**. All three passed model discovery, streaming, split UTF-8, usage, cancellation, HTTP error handling, retry, graceful shutdown cancellation and restart. The test closes the only client connection during generation, waits, reconnects and verifies the persisted complete response. It does not install a system trust certificate or call a real provider.
+`scripts/verify-production-service.py` exercised the official Linux arm64 baseline and candidate in an isolated Ubuntu 24.04 container. A temporary CA and local TLS provider server cover **OpenAI-compatible, Anthropic and Ollama**. All three passed model discovery, streaming, split UTF-8, usage, cancellation, HTTP error handling, retry, graceful shutdown cancellation and restart. The test closes the only client connection during generation, waits, reconnects and verifies the persisted complete response. It does not install a system trust certificate or call a real provider.
 
-Verified Linux package SHA-256:
+Verified Linux package SHA-256 (baseline, then candidate):
 
 ```text
 be74e9c0dcdbc55ff1154803dc30ca1fbaebd5c9f2c1e650c786750f6cb6ba55
+13cf23d74716e9e2b2751a48fba7b8c5aab84a116e95c86bccf8599a0c0ebdf0
 ```
 
 The script requires an expected hash obtained from prior Publisher-signature verification. It also checks every manifest payload hash. Example inside the isolated Linux environment:
